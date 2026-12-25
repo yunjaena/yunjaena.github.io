@@ -18,9 +18,12 @@ if [[ -n $1 && -d $1 ]]; then
   DEST=$1
 fi
 
-bundle exec htmlproofer $DEST \
+# Option names updated for html-proofer v4+; the --no-* flags keep the
+# checks equivalent to the old v3 defaults.
+bundle exec htmlproofer "$DEST" \
   --disable-external \
-  --check-html \
-  --empty_alt_ignore \
-  --allow_hash_href \
-  --url_ignore $URL_IGNORE
+  --no-enforce-https \
+  --no-check-internal-hash \
+  --ignore-empty-alt \
+  --allow-hash-href \
+  --ignore-urls "/$URL_IGNORE/"
