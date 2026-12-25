@@ -7,6 +7,17 @@ on:
       - .gitignore
       - README.md
       - LICENSE
+  pull_request:
+    branches:
+      - master
+    paths-ignore:
+      - .gitignore
+      - README.md
+      - LICENSE
+
+# The deploy step pushes the built site to the gh-pages branch.
+permissions:
+  contents: write
 
 jobs:
   continuous-delivery:
@@ -14,53 +25,39 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      GEMS_PATH: /tmp/bundle
+      # Keep gems outside the workspace: tools/build.sh copies the
+      # workspace into a container directory before building.
+      BUNDLE_PATH: /tmp/bundle
 
     steps:
-      - uses: actions/setup-ruby@v1
-        with:
-          ruby-version: 2.6.x
-
-      - name: Install tools
-        run: |
-          sudo apt-key adv --keyserver keyserver.ubuntu.com --recv-keys CC86BB64
-          sudo add-apt-repository ppa:rmescandon/yq
-          sudo apt update
-          sudo apt install yq -y
-
       - name: Checkout
-        uses: actions/checkout@v2
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Bundle Caching
-        id: bundle-cache
-        uses: actions/cache@v1
+      - name: Setup Ruby
+        uses: ruby/setup-ruby@v1
         with:
-          path: ${{ env.GEMS_PATH }}
+          ruby-version: '3.3'
+
+      - name: Bundle Caching
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.BUNDLE_PATH }}
           key: ${{ runner.os }}-gems-${{ hashFiles('**/Gemfile') }}
           restore-keys: |
             ${{ runner.os }}-gems-
 
-      - name: Bundle config
-        run: |
-          bundle config path ${{ env.GEMS_PATH }}
-
       - name: Bundle Install
-        if: steps.bundle-cache.outputs.cache-hit != 'true'
         run: |
-          bundle install
+          bundle install --jobs 4 --retry 3
 
-      - name: Bundle Install locally
-        if: steps.bundle-cache.outputs.cache-hit == 'true'
-        run: |
-          bundle install --local
-
+      # _scripts/sh/create_pages.sh uses the yq v3 `yq r` syntax,
+      # so keep pinning the v3 binary instead of the runner's yq v4.
       - name: Install yq
         run: |
           sudo wget -O /usr/local/bin/yq https://github.com/mikefarah/yq/releases/download/3.3.0/yq_linux_amd64
           sudo chmod +x /usr/local/bin/yq
-
 
       - name: Check baseurl
         run: |
@@ -76,12 +73,13 @@ jobs:
           if [[ -n $SPEC_TEST ]]; then
             # Bypass the defects of htmlproofer
             bash tools/build.sh -b "" -d "$SPEC_TEST"
-          fi          
+          fi
 
       - name: Test Site
         run: |
           bash tools/test.sh "$SPEC_TEST"
 
       - name: Deploy
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         run: |
           bash tools/deploy.sh
